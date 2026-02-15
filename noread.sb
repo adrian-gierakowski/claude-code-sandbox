@@ -1,4 +1,4 @@
-(version 1)
+(version 1) ;; Use Sandbox Profile Language version 1
 
 ;; Based on Para Sandboxing Profile - Standard - https://github.com/2mawi2/para/blob/218259b6e260be43334f308a74108f31920f7ca4/src/core/sandbox/profiles/standard.sb
 ;; Forbids reading HOME_DIR except for cwd (TARGET_DIR)
@@ -6,12 +6,15 @@
 ;; All network is allowed
 
 ;; Deny everything by default
+;; This establishes a whitelist-only policy where all operations are forbidden unless explicitly allowed.
 (deny default)
 
 ;; Allow network access (required for Claude API)
+;; Allows all network operations (TCP, UDP, etc.) to enable API communication.
 (allow network*)
 
 ;; Deny reading files anywhere on host (allow rules override this below)
+;; Explicitly denies all file read operations. Specific allow rules will grant access to necessary paths.
 (deny file-read*)
 
 (deny file-read*
@@ -20,8 +23,10 @@
   (subpath (param "HOME_DIR"))
   (subpath (string-append (param "HOME_DIR") "/.ssh"))
 )
+;; Explicitly denies reading sensitive directories like root, Users, HOME_DIR, and .ssh to ensure they remain protected even if other rules are too permissive.
 
 ;; allow directories required to launch claude-code
+;; Allows reading system directories containing binaries and libraries essential for running standard tools.
 (allow file-read*
   (subpath "/usr")
   (subpath "/bin")
@@ -44,20 +49,27 @@
 
 (allow file-read*
     ;; Git configuration (for commits)
+    ;; Allows reading Git configuration files to enable version control operations.
     (subpath (string-append (param "HOME_DIR") "/.config/git"))
     (literal (string-append (param "HOME_DIR") "/.gitconfig"))
     ;; Nix configuration
+    ;; Allows reading Nix configuration for package management.
     (subpath (string-append (param "HOME_DIR") "/.config/nix"))
     ;; Nix profile binaries (symlinks to /nix/store)
+    ;; Allows accessing Nix profile binaries which are symlinked to the Nix store.
     (subpath (string-append (param "HOME_DIR") "/.nix-profile"))
     (subpath (string-append (param "HOME_DIR") "/.local/state/nix"))
 )
 
 ;; Allow process execution and forking (children inherit policy)
+;; Allows the process to execute other programs.
 (allow process-exec)
+;; Allows the process to fork child processes.
 (allow process-fork)
+
 ;; Essential permissions - based on Chrome sandbox policy
 ;; Process permissions - from https://github.com/anthropic-experimental/sandbox-runtime/blob/1bafa66a2c3ebc52569fc0c1a868e85e778f66a0/src/sandbox/macos-sandbox-utils.ts#L200
+;; Allows inspecting and signaling processes within the same sandbox instance.
 (allow process-info* (target same-sandbox))
 ;; Allow signals to all children
 (allow signal (target same-sandbox))
@@ -68,6 +80,7 @@
 
 ;; Allow read access to system information
 ;; From Chromium's sandbox policy for macOS
+;; Allows reading specific system configuration and hardware information via sysctl.
 (allow sysctl-read
     (sysctl-name "hw.activecpu")
     (sysctl-name "hw.busfrequency_compat")
@@ -100,11 +113,14 @@
 
 ;; Allow file writes to specific paths only
 ;; Note: file-write* does NOT include file-write-create, so we need both
+;; Allows reading, writing, creating files, reading metadata, and IOCTL on specific paths.
 (allow file-read* file-write* file-write-create file-read-metadata file-ioctl
     ;; Project directory - primary workspace
+    ;; Grants access to the target working directory passed as a parameter.
     (subpath (param "TARGET_DIR"))
 
     ;; Temporary directories
+    ;; Grants access to standard temporary directories.
     (subpath (param "TMP_DIR"))
     (subpath "/tmp")
     (subpath "/private/tmp")
@@ -118,19 +134,23 @@
     ;; (regex #"^/private/var/folders/.*")  ; Real path version
 
     ;; Cache directory
+    ;; Grants access to cache directories.
     (subpath (param "CACHE_DIR"))
     (subpath (string-append (param "HOME_DIR") "/.cache"))
 
     ;; Claude configuration
+    ;; Grants access to Claude-specific configuration and cache files.
     (subpath (string-append (param "HOME_DIR") "/.claude"))
     (literal (string-append (param "HOME_DIR") "/.claude.json"))
     (literal (string-append (param "HOME_DIR") "/.claude.json.backup"))
     (subpath (string-append (param "HOME_DIR") "/Library/Caches/claude-cli-nodejs"))
 
     ;; Gemini configuraiton
+    ;; Grants access to Gemini configuration.
     (subpath (string-append (param "HOME_DIR") "/.gemini"))
 
     ;; Standard I/O devices
+    ;; Grants access to standard input, output, error, and random devices.
     (literal "/dev/stdout")
     (literal "/dev/stderr")
     (literal "/dev/null")
@@ -144,7 +164,9 @@
 )
 
 ;; File I/O on device files - sandbox-runtime - https://github.com/anthropic-experimental/sandbox-runtime/blob/1bafa66a2c3ebc52569fc0c1a868e85e778f66a0/src/sandbox/macos-sandbox-utils.ts#L200
+;; Allows reading dtracehelper device, often needed for system tracing/debugging support in runtimes.
 (allow file-ioctl file-read-metadata file-read-data file-write-data  (literal "/dev/dtracehelper"))
+;; Allows operations on null device if it is a character device.
 (allow file-ioctl file-read-metadata file-read-data file-write-data
   (require-all
     (literal "/dev/null")
@@ -153,9 +175,11 @@
 )
 
 ;; Gemini-specific permissions
+;; Allows creation of pseudo-terminals.
 (allow pseudo-tty)
 
 ;; Allow mach lookups for essential services
+;; Allows looking up specific system services via Mach IPC.
 (allow mach-lookup
     (global-name "com.apple.sysmond")  ; For process listing
     (global-name "com.apple.FSEvents")  ; For Node.js file watching
@@ -168,6 +192,7 @@
 ;; (allow file-write-times)
 ;; (allow file-write-flags)
 
+;; Allows communication with various system services needed for sound, notifications, fonts, logging, etc.
 (allow mach-lookup
   (global-name "com.apple.audio.systemsoundserver")
   (global-name "com.apple.distributed_notifications@Uv3")
@@ -189,11 +214,13 @@
 ;; The following is required to get Claude API Key from macOS Keychain (if logged in via /login)
 
 ;; Specifically allow login keychain
+;; Allows reading the user's login keychain file.
 (allow file-read*
     (literal (string-append (param "HOME_DIR") "/Library/Keychains/login.keychain-db"))
 )
 
 ;; Critical: Allow communication with securityd (keychain daemon)
+;; Allows communication with the security daemon to access keychain items.
 (allow mach-lookup
     (global-name "com.apple.SecurityServer")
     (global-name "com.apple.securityd")
@@ -203,12 +230,14 @@
 ;; Java/Scala development permissions
 
 ;; Java-specific services
+;; Allows Java to communicate with diagnostic and config services.
 (allow mach-lookup
   (global-name "com.apple.diagnosticd")
   (global-name "com.apple.SystemConfiguration.configd")
 )
 
 ;; Java-specific sysctl reads
+;; Allows reading additional system parameters required by the JVM.
 (allow sysctl-read
     (sysctl-name "security.mac.lockdown_mode_state")
     (sysctl-name "kern.bootargs")
@@ -226,6 +255,7 @@
 )
 
 ;; Java needs to read dtracehelper
+;; Allows reading dtracehelper, used by JVM for some operations.
 (allow file-read-data (literal "/dev/dtracehelper"))
 
 ;: ;; Java needs IPC shared memory for notification center
@@ -234,9 +264,11 @@
 ;; )
 
 ;; Java needs system sockets (domain:32 is AF_NDRV for network device raw access)
+;; Allows creating system sockets, potentially for low-level network access.
 (allow system-socket)
 
 ;; Java needs to read metadata on certain directories
+;; Allows reading file metadata (permissions, size, etc.) on standard system directories.
 (allow file-read-metadata
     (literal "/dev")
     (literal "/private")
@@ -250,6 +282,7 @@
 )
 
 ;; Java needs to read various preference files
+;; Allows reading global and host-specific preference files.
 (allow file-read*
     (literal "/Library/Preferences/Logging/com.apple.diagnosticd.filter.plist")
     (literal "/Library/Preferences/.GlobalPreferences.plist")
@@ -260,6 +293,7 @@
 )
 
 ;; read/write ~/.sbt & coursier caches
+;; Allows reading and writing to Java/Scala build tool caches and configuration directories.
 (allow file-read* file-write*
     (subpath (string-append (param "HOME_DIR") "/.sbt"))
     (subpath (string-append (param "HOME_DIR") "/.ivy2"))
@@ -270,6 +304,7 @@
 )
 
 ;; read [~]/Library/Java
+;; Allows reading Java library directories.
 (allow file-read*
     (subpath (string-append (param "HOME_DIR") "/Library/Java"))
     (subpath "/Library/Java")
